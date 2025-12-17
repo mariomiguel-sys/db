@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Visualizador de Esquema DB</title>
+    <title>DB Schema Visualizer</title>
     
     <!-- 1. Cargar React y ReactDOM -->
     <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
@@ -27,6 +27,64 @@
     <!-- 4. Tu Código de la Aplicación -->
     <script type="text/babel">
         const { useState, useRef, useEffect } = React;
+
+        // --- TRADUCCIONES / TRANSLATIONS ---
+        const translations = {
+            en: {
+                appTitle: "Schema Editor",
+                addTable: "Add Table",
+                save: "Save",
+                tables: "Tables",
+                relations: "Relations",
+                properties: "Properties",
+                tableName: "Table Name",
+                typeColor: "Type (Color)",
+                description: "Description",
+                fields: "Fields",
+                deleteTable: "Delete Table",
+                noSelection: "No Selection",
+                noSelectionDesc: "Click on a table to edit properties or drag to move.",
+                emptyCanvas: "The canvas is empty. Add a table to start.",
+                confirmDelete: "Are you sure you want to delete this table?",
+                saveMessage: "Save simulated. In a real app, this would persist the JSON.",
+                newTableLabel: "NEW_TABLE",
+                newTableDesc: "Description of the new table...",
+                types: {
+                    core: "Core (Blue)",
+                    personal: "Personal (Green)",
+                    training: "Training (Indigo)",
+                    feedback: "Feedback (Amber)",
+                    default: "Default (Gray)"
+                }
+            },
+            es: {
+                appTitle: "Editor de Esquema",
+                addTable: "Añadir Tabla",
+                save: "Guardar",
+                tables: "Tablas",
+                relations: "Relaciones",
+                properties: "Propiedades",
+                tableName: "Nombre de Tabla",
+                typeColor: "Tipo (Color)",
+                description: "Descripción",
+                fields: "Campos",
+                deleteTable: "Eliminar Tabla",
+                noSelection: "Nada seleccionado",
+                noSelectionDesc: "Haz clic en una tabla para editar sus propiedades o arrástrala para moverla.",
+                emptyCanvas: "El lienzo está vacío. Añade una tabla para empezar.",
+                confirmDelete: "¿Estás seguro de que quieres eliminar esta tabla?",
+                saveMessage: "Guardado simulado. En una app real, esto persistiría el JSON.",
+                newTableLabel: "NUEVA_TABLA",
+                newTableDesc: "Descripción de la nueva tabla...",
+                types: {
+                    core: "Core (Azul)",
+                    personal: "Personal (Verde)",
+                    training: "Training (Índigo)",
+                    feedback: "Feedback (Ámbar)",
+                    default: "Por Defecto (Gris)"
+                }
+            }
+        };
 
         // --- ICONOS (Definidos manualmente para no depender de librerías externas complejas) ---
         const IconWrapper = ({ children, ...props }) => (
@@ -53,15 +111,16 @@
         const MousePointer2 = (props) => <IconWrapper {...props}><path d="m4.031 9.865 4.358 1.935 5.155 5.232 2.767-11.89-12.28 4.723Z"/><path d="M12 12 19 19"/></IconWrapper>;
         const Bell = (props) => <IconWrapper {...props}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></IconWrapper>;
         const Settings = (props) => <IconWrapper {...props}><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.47a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></IconWrapper>;
+        const Globe = (props) => <IconWrapper {...props}><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></IconWrapper>;
 
-        // --- DATOS INICIALES ---
+        // --- DATOS INICIALES (Ahora en Inglés por defecto) ---
         const initialNodes = [
           {
             id: 'USERS',
             label: 'USERS',
             type: 'core',
             icon: 'User',
-            description: 'Entidad central sincronizada con SSO. Maneja jerarquías y roles.',
+            description: 'Core entity synced with SSO. Handles hierarchy and roles.',
             fields: [
               { name: 'id', type: 'ID', isPk: true },
               { name: 'account_id', type: 'string' },
@@ -78,7 +137,7 @@
             label: 'NOTIFICATION_SETTINGS',
             type: 'feedback',
             icon: 'Settings',
-            description: 'Configuración de canales de notificación por usuario.',
+            description: 'Notification channel configuration per user.',
             fields: [
               { name: 'user_id', type: 'ID', isPk: true, isFk: true },
               { name: 'mandatory', type: 'enum' },
@@ -93,7 +152,7 @@
             label: 'NOTIFICATIONS',
             type: 'feedback',
             icon: 'Bell',
-            description: 'Historial de notificaciones enviadas a usuarios.',
+            description: 'History of notifications sent to users.',
             fields: [
               { name: 'id', type: 'ID', isPk: true },
               { name: 'user_id', type: 'ID', isFk: true },
@@ -109,7 +168,7 @@
             label: 'COURSES',
             type: 'training',
             icon: 'Layers',
-            description: 'Catálogo global de cursos (Internos y Externos).',
+            description: 'Global course catalog (Internal and External).',
             fields: [
               { name: 'id', type: 'ID', isPk: true },
               { name: 'title', type: 'string' },
@@ -125,7 +184,7 @@
             label: 'USER_COURSES',
             type: 'personal',
             icon: 'BookOpen',
-            description: 'Progreso e inscripciones de usuarios en cursos.',
+            description: 'User progress and enrollments in courses.',
             fields: [
               { name: 'user_id', type: 'ID', isPk: true, isFk: true },
               { name: 'course_id', type: 'ID', isPk: true, isFk: true },
@@ -141,7 +200,7 @@
             label: 'CERTIFICATES',
             type: 'personal',
             icon: 'Award',
-            description: 'Certificados obtenidos (Internos o Externos).',
+            description: 'Certificates earned (Internal or External).',
             fields: [
               { name: 'id', type: 'ID', isPk: true },
               { name: 'user_id', type: 'ID', isFk: true },
@@ -170,7 +229,7 @@
 
         // --- COMPONENTES ---
 
-        const EntityNode = ({ node, isSelected, isRelated, onClick, onMouseDown, onDelete }) => {
+        const EntityNode = ({ node, isSelected, isRelated, onClick, onMouseDown, onDelete, lang, t }) => {
           const colorStyles = {
             core: 'bg-blue-50 border-blue-200 text-blue-900',
             personal: 'bg-emerald-50 border-emerald-200 text-emerald-900',
@@ -223,7 +282,7 @@
                     <button 
                       onClick={(e) => { e.stopPropagation(); onDelete(node.id); }}
                       className="p-1 hover:bg-white/20 rounded text-white"
-                      title="Eliminar tabla"
+                      title={t.deleteTable}
                     >
                       <Trash2 size={12} />
                     </button>
@@ -247,12 +306,12 @@
                     ))}
                     {node.fields.length > 5 && (
                       <div className="text-[10px] text-center italic text-gray-500 pt-1">
-                        + {node.fields.length - 5} campos más...
+                        + {node.fields.length - 5} {lang === 'en' ? 'more...' : 'más...'}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="text-gray-400 italic text-center py-2">Sin campos</div>
+                  <div className="text-gray-400 italic text-center py-2">{lang === 'en' ? 'No fields' : 'Sin campos'}</div>
                 )}
               </div>
             </div>
@@ -318,12 +377,18 @@
         };
 
         const DatabaseSchemaVisualizer = () => {
+          // Estado de idioma (default: 'en')
+          const [lang, setLang] = useState('en');
+          const t = translations[lang];
+
           const [nodes, setNodes] = useState(initialNodes);
           const [edges, setEdges] = useState(initialEdges);
           const [selectedNodeId, setSelectedNodeId] = useState(null);
           const [draggingNodeId, setDraggingNodeId] = useState(null);
           const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
           const containerRef = useRef(null);
+
+          const toggleLang = () => setLang(l => l === 'en' ? 'es' : 'en');
 
           const handleNodeSelect = (node) => {
             setSelectedNodeId(node.id);
@@ -377,10 +442,10 @@
             const id = `NEW_TABLE_${nodes.length + 1}`;
             const newNode = {
               id,
-              label: 'NUEVA_TABLA',
+              label: t.newTableLabel,
               type: 'default',
               icon: 'Database',
-              description: 'Descripción de la nueva tabla...',
+              description: t.newTableDesc,
               fields: [
                 { name: 'id', type: 'string', isPk: true }
               ],
@@ -392,7 +457,7 @@
           };
 
           const handleDeleteNode = (id) => {
-            if (window.confirm('¿Estás seguro de que quieres eliminar esta tabla?')) {
+            if (window.confirm(t.confirmDelete)) {
               setNodes(nodes.filter(n => n.id !== id));
               setEdges(edges.filter(e => e.from !== id && e.to !== id));
               if (selectedNodeId === id) setSelectedNodeId(null);
@@ -437,26 +502,35 @@
                 <div className="flex items-center gap-4">
                   <div className="flex items-center gap-2 text-gray-900">
                     <Database size={24} className="text-blue-600" />
-                    <h1 className="text-lg font-bold">Schema Editor</h1>
+                    <h1 className="text-lg font-bold">{t.appTitle}</h1>
                   </div>
                   <div className="h-6 w-px bg-gray-300 mx-2"></div>
                   <button 
                     onClick={handleAddNode}
                     className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-md hover:bg-blue-100 transition-colors text-sm font-medium"
                   >
-                    <Plus size={16} /> Añadir Tabla
+                    <Plus size={16} /> {t.addTable}
                   </button>
                   <button 
                     className="flex items-center gap-2 px-3 py-1.5 text-gray-600 hover:bg-gray-100 rounded-md transition-colors text-sm"
-                    onClick={() => alert("Guardado simulado. Puedes copiar el estado si implementas exportación JSON.")}
+                    onClick={() => alert(t.saveMessage)}
                   >
-                    <Save size={16} /> Guardar
+                    <Save size={16} /> {t.save}
                   </button>
                 </div>
                 
-                <div className="text-xs text-gray-500 flex gap-4">
-                   <span>{nodes.length} Tablas</span>
-                   <span>{edges.length} Relaciones</span>
+                <div className="flex items-center gap-4">
+                   <div className="text-xs text-gray-500 hidden sm:flex gap-4">
+                      <span>{nodes.length} {t.tables}</span>
+                      <span>{edges.length} {t.relations}</span>
+                   </div>
+                   <button 
+                     onClick={toggleLang}
+                     className="flex items-center gap-1.5 px-2 py-1 bg-gray-100 hover:bg-gray-200 rounded text-xs font-bold text-gray-700 uppercase"
+                     title="Cambiar idioma / Switch language"
+                   >
+                     <Globe size={14} /> {lang}
+                   </button>
                 </div>
               </header>
 
@@ -511,6 +585,8 @@
                          onClick={handleNodeSelect}
                          onMouseDown={handleDragStart}
                          onDelete={handleDeleteNode}
+                         lang={lang}
+                         t={t}
                        />
                      ))}
                   </div>
@@ -519,7 +595,7 @@
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-gray-400">
                       <div className="text-center">
                         <MousePointer2 size={48} className="mx-auto mb-2 opacity-50" />
-                        <p>El lienzo está vacío. Añade una tabla para empezar.</p>
+                        <p>{t.emptyCanvas}</p>
                       </div>
                     </div>
                   )}
@@ -530,13 +606,13 @@
                     <div className="flex flex-col h-full">
                       <div className="p-4 border-b bg-gray-50">
                         <div className="flex justify-between items-start mb-4">
-                           <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Propiedades</h2>
+                           <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider">{t.properties}</h2>
                            <button onClick={() => setSelectedNodeId(null)}><X size={16} className="text-gray-400 hover:text-gray-600"/></button>
                         </div>
                         
                         <div className="space-y-3">
                           <div>
-                            <label className="text-xs text-gray-500 font-medium mb-1 block">Nombre de Tabla</label>
+                            <label className="text-xs text-gray-500 font-medium mb-1 block">{t.tableName}</label>
                             <input 
                               type="text" 
                               value={selectedNode.label} 
@@ -545,26 +621,26 @@
                             />
                           </div>
                           <div>
-                            <label className="text-xs text-gray-500 font-medium mb-1 block">Tipo (Color)</label>
+                            <label className="text-xs text-gray-500 font-medium mb-1 block">{t.typeColor}</label>
                             <select 
                               value={selectedNode.type} 
                               onChange={(e) => updateSelectedNode({ type: e.target.value })}
                               className="w-full px-2 py-1 text-sm border rounded bg-white"
                             >
-                              <option value="core">Core (Azul)</option>
-                              <option value="personal">Personal (Verde)</option>
-                              <option value="training">Training (Indigo)</option>
-                              <option value="feedback">Feedback (Ámbar)</option>
-                              <option value="default">Por Defecto (Gris)</option>
+                              <option value="core">{t.types.core}</option>
+                              <option value="personal">{t.types.personal}</option>
+                              <option value="training">{t.types.training}</option>
+                              <option value="feedback">{t.types.feedback}</option>
+                              <option value="default">{t.types.default}</option>
                             </select>
                           </div>
                           <div>
-                            <label className="text-xs text-gray-500 font-medium mb-1 block">Descripción</label>
+                            <label className="text-xs text-gray-500 font-medium mb-1 block">{t.description}</label>
                             <textarea 
                               value={selectedNode.description || ''} 
                               onChange={(e) => updateSelectedNode({ description: e.target.value })}
                               className="w-full px-2 py-1 text-xs border rounded h-16 resize-none focus:ring-2 focus:ring-blue-500 outline-none"
-                              placeholder="Describe el propósito de esta tabla..."
+                              placeholder={t.description + "..."}
                             />
                           </div>
                         </div>
@@ -572,7 +648,7 @@
 
                       <div className="flex-1 overflow-y-auto p-4 bg-gray-50/50">
                         <div className="flex items-center justify-between mb-3">
-                          <h3 className="text-xs font-bold text-gray-500 uppercase">Campos</h3>
+                          <h3 className="text-xs font-bold text-gray-500 uppercase">{t.fields}</h3>
                           <button onClick={addField} className="text-blue-600 hover:bg-blue-50 p-1 rounded">
                             <Plus size={14} />
                           </button>
@@ -652,7 +728,7 @@
                            onClick={() => handleDeleteNode(selectedNode.id)}
                            className="w-full flex justify-center items-center gap-2 py-2 text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 rounded-md text-sm font-medium transition-colors"
                          >
-                           <Trash2 size={14} /> Eliminar Tabla
+                           <Trash2 size={14} /> {t.deleteTable}
                          </button>
                       </div>
 
@@ -660,8 +736,8 @@
                   ) : (
                     <div className="h-full flex flex-col items-center justify-center text-gray-400 p-8 text-center bg-gray-50">
                       <MousePointer2 size={48} className="mb-4 opacity-20" />
-                      <h3 className="text-gray-900 font-medium mb-1">Nada seleccionado</h3>
-                      <p className="text-sm">Haz clic en una tabla para editar sus propiedades o arrástrala para moverla.</p>
+                      <h3 className="text-gray-900 font-medium mb-1">{t.noSelection}</h3>
+                      <p className="text-sm">{t.noSelectionDesc}</p>
                     </div>
                   )}
                 </div>
