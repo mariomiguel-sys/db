@@ -1,0 +1,679 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { 
+  Database, 
+  User, 
+  BookOpen, 
+  Award, 
+  MessageSquare, 
+  Users, 
+  Layers, 
+  Code,
+  Key,
+  Link as LinkIcon,
+  Plus,
+  Trash2,
+  GripVertical,
+  Save,
+  X,
+  MousePointer2,
+  Bell,
+  Settings
+} from 'lucide-react';
+
+// --- INITIAL DATA (UPDATED SCHEMA) ---
+
+const initialNodes = [
+  // --- CORE: USERS ---
+  {
+    id: 'USERS',
+    label: 'USERS',
+    type: 'core',
+    icon: 'User',
+    description: 'Entidad central sincronizada con SSO. Maneja jerarquías y roles.',
+    fields: [
+      { name: 'id', type: 'ID', isPk: true },
+      { name: 'account_id', type: 'string' },
+      { name: 'email', type: 'string' },
+      { name: 'role', type: 'enum' },
+      { name: 'position', type: 'enum' },
+      { name: 'team_lead_id', type: 'ID', isFk: true },
+    ],
+    x: 500,
+    y: 100
+  },
+  
+  // --- NOTIFICATIONS SYSTEM ---
+  {
+    id: 'NOTIFICATION_SETTINGS',
+    label: 'NOTIFICATION_SETTINGS',
+    type: 'feedback', // Amber color for system/config
+    icon: 'Settings',
+    description: 'Configuración de canales de notificación por usuario.',
+    fields: [
+      { name: 'user_id', type: 'ID', isPk: true, isFk: true },
+      { name: 'mandatory', type: 'enum' },
+      { name: 'deadlines', type: 'enum' },
+      { name: 'achievements', type: 'enum' },
+    ],
+    x: 200,
+    y: 100
+  },
+  {
+    id: 'NOTIFICATIONS',
+    label: 'NOTIFICATIONS',
+    type: 'feedback',
+    icon: 'Bell',
+    description: 'Historial de notificaciones enviadas a usuarios.',
+    fields: [
+      { name: 'id', type: 'ID', isPk: true },
+      { name: 'user_id', type: 'ID', isFk: true },
+      { name: 'template', type: 'enum' },
+      { name: 'is_read', type: 'boolean' },
+      { name: 'meta', type: 'json' },
+    ],
+    x: 200,
+    y: 300
+  },
+
+  // --- COURSES & LEARNING ---
+  {
+    id: 'COURSES',
+    label: 'COURSES',
+    type: 'training', // Indigo for catalog
+    icon: 'Layers',
+    description: 'Catálogo global de cursos (Internos y Externos).',
+    fields: [
+      { name: 'id', type: 'ID', isPk: true },
+      { name: 'title', type: 'string' },
+      { name: 'platform', type: 'string' },
+      { name: 'is_mandatory', type: 'boolean' },
+      { name: 'url', type: 'string' },
+    ],
+    x: 800,
+    y: 150
+  },
+  {
+    id: 'USER_COURSES',
+    label: 'USER_COURSES',
+    type: 'personal', // Green for progress tracking
+    icon: 'BookOpen',
+    description: 'Progreso e inscripciones de usuarios en cursos.',
+    fields: [
+      { name: 'user_id', type: 'ID', isPk: true, isFk: true },
+      { name: 'course_id', type: 'ID', isPk: true, isFk: true },
+      { name: 'status', type: 'enum' },
+      { name: 'progress', type: 'uint' },
+      { name: 'due_on', type: 'datetime' },
+    ],
+    x: 500,
+    y: 350
+  },
+
+  // --- CERTIFICATES ---
+  {
+    id: 'CERTIFICATES',
+    label: 'CERTIFICATES',
+    type: 'personal', // Green
+    icon: 'Award',
+    description: 'Certificados obtenidos (Internos o Externos).',
+    fields: [
+      { name: 'id', type: 'ID', isPk: true },
+      { name: 'user_id', type: 'ID', isFk: true },
+      { name: 'type', type: 'enum' },
+      { name: 'url', type: 'string' },
+      { name: 'valid_until', type: 'datetime' },
+    ],
+    x: 500,
+    y: 550
+  },
+];
+
+const initialEdges = [
+  // User Hierarchy
+  { from: 'USERS', to: 'USERS', label: 'Reports To (Lead)', type: 'dotted' },
+  
+  // Notifications
+  { from: 'USERS', to: 'NOTIFICATION_SETTINGS', label: 'Configures (1:1)' },
+  { from: 'USERS', to: 'NOTIFICATIONS', label: 'Receives (1:N)' },
+  
+  // Learning Path
+  { from: 'USERS', to: 'USER_COURSES', label: 'Has Progress (1:N)' },
+  { from: 'COURSES', to: 'USER_COURSES', label: 'Is Tracked In (1:N)' },
+  
+  // Certificates
+  { from: 'USERS', to: 'CERTIFICATES', label: 'Owns (1:N)' },
+  { from: 'USER_COURSES', to: 'CERTIFICATES', label: 'Generates (1:1)', type: 'dotted' },
+];
+
+// Map string icon names to components
+const IconMap = {
+  User, BookOpen, Layers, Award, Users, Code, MessageSquare, Database, Bell, Settings
+};
+
+// --- COMPONENTS ---
+
+const EntityNode = ({ node, isSelected, isRelated, onClick, onMouseDown, onDelete }) => {
+  const colorStyles = {
+    core: 'bg-blue-50 border-blue-200 text-blue-900',
+    personal: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+    training: 'bg-indigo-50 border-indigo-200 text-indigo-900',
+    feedback: 'bg-amber-50 border-amber-200 text-amber-900',
+    default: 'bg-gray-50 border-gray-200 text-gray-900'
+  };
+
+  const headerColors = {
+    core: 'bg-blue-500',
+    personal: 'bg-emerald-500',
+    training: 'bg-indigo-500',
+    feedback: 'bg-amber-500',
+    default: 'bg-gray-500'
+  };
+
+  const styleKey = colorStyles[node.type] ? node.type : 'default';
+  
+  const activeClass = isSelected 
+    ? 'ring-4 ring-offset-2 ring-blue-400 z-30 shadow-2xl' 
+    : isRelated 
+      ? 'ring-2 ring-offset-1 ring-gray-300 z-20 shadow-md opacity-100'
+      : 'z-10 shadow-sm opacity-90 hover:opacity-100 hover:shadow-lg';
+
+  const Icon = IconMap[node.icon] || Database;
+
+  return (
+    <div
+      className={`absolute w-56 transition-shadow duration-200 rounded-lg border flex flex-col ${colorStyles[styleKey]} ${activeClass}`}
+      style={{ 
+        left: `${node.x}px`, 
+        top: `${node.y}px`,
+        transform: 'translate(-50%, -50%)', // Center anchor
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick(node);
+      }}
+    >
+      {/* Header - Draggable Area */}
+      <div 
+        className={`${headerColors[styleKey]} text-white p-2 rounded-t-lg flex items-center justify-between cursor-grab active:cursor-grabbing select-none`}
+        onMouseDown={(e) => onMouseDown(e, node.id)}
+      >
+        <div className="flex items-center gap-2 overflow-hidden">
+          <GripVertical size={14} className="opacity-50" />
+          <span className="font-bold text-sm truncate">{node.label}</span>
+        </div>
+        <div className="flex gap-1">
+          {isSelected && (
+            <button 
+              onClick={(e) => { e.stopPropagation(); onDelete(node.id); }}
+              className="p-1 hover:bg-white/20 rounded text-white"
+              title="Eliminar tabla"
+            >
+              <Trash2 size={12} />
+            </button>
+          )}
+          <Icon size={14} />
+        </div>
+      </div>
+      
+      {/* Body - Fields */}
+      <div className="p-2 text-xs bg-white/50 backdrop-blur-sm rounded-b-lg max-h-48 overflow-y-auto">
+        {node.fields.length > 0 ? (
+          <div className="space-y-1">
+            {node.fields.slice(0, 5).map((field, i) => (
+              <div key={i} className="flex justify-between items-center border-b border-gray-100 last:border-0 pb-1">
+                <span className="flex items-center gap-1 font-mono text-[11px] truncate" title={field.name}>
+                  {field.isPk && <Key size={8} className="text-yellow-600 flex-shrink-0" />}
+                  {field.isFk && <LinkIcon size={8} className="text-blue-600 flex-shrink-0" />}
+                  {field.name}
+                </span>
+                <span className="text-[10px] opacity-60 ml-2 flex-shrink-0">{field.type}</span>
+              </div>
+            ))}
+            {node.fields.length > 5 && (
+              <div className="text-[10px] text-center italic text-gray-500 pt-1">
+                + {node.fields.length - 5} campos más...
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="text-gray-400 italic text-center py-2">Sin campos</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const ConnectionLine = ({ from, to, type, isActive }) => {
+  if (!from || !to) return null;
+
+  const x1 = from.x;
+  const y1 = from.y;
+  const x2 = to.x;
+  const y2 = to.y;
+
+  // Self reference loop
+  if (from.id === to.id) {
+    const loopSize = 40;
+    const lx = x1 + loopSize;
+    const ly = y1 - loopSize;
+    
+    return (
+      <path 
+        d={`M ${x1} ${y1-20} C ${x1} ${y1-60}, ${lx} ${y1-60}, ${lx} ${y1-20} S ${x1+20} ${y1} ${x1+20} ${y1-10}`}
+        fill="none"
+        stroke={isActive ? '#3b82f6' : '#94a3b8'}
+        strokeWidth={isActive ? 2 : 1.5}
+        strokeDasharray="5,5"
+        markerEnd={isActive ? "url(#arrowhead-active)" : "url(#arrowhead)"}
+        opacity={isActive ? 1 : 0.6}
+      />
+    );
+  }
+
+  // Curvature based on vertical distance
+  const dist = Math.abs(y2 - y1);
+  const curvature = Math.max(dist * 0.5, 50);
+
+  const c1x = x1;
+  const c1y = y1 + curvature;
+  const c2x = x2;
+  const c2y = y2 - curvature;
+
+  const strokeColor = isActive ? '#3b82f6' : '#94a3b8';
+  const strokeWidth = isActive ? 2.5 : 1.5;
+  const opacity = isActive ? 1 : 0.4;
+
+  return (
+    <g>
+      {/* Invisible thicker line for easier hovering if we implemented edge hover */}
+      <path 
+        d={`M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={15}
+      />
+      {/* Visible Line */}
+      <path 
+        d={`M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`}
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth={strokeWidth}
+        opacity={opacity}
+        markerEnd={isActive ? "url(#arrowhead-active)" : "url(#arrowhead)"}
+        strokeDasharray={type === 'dotted' ? "5,5" : "0"}
+      />
+    </g>
+  );
+};
+
+export default function DatabaseSchemaVisualizer() {
+  const [nodes, setNodes] = useState(initialNodes);
+  const [edges, setEdges] = useState(initialEdges);
+  
+  const [selectedNodeId, setSelectedNodeId] = useState(null);
+  const [draggingNodeId, setDraggingNodeId] = useState(null);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const containerRef = useRef(null);
+
+  // --- ACTIONS ---
+
+  const handleNodeSelect = (node) => {
+    setSelectedNodeId(node.id);
+  };
+
+  const handleDragStart = (e, nodeId) => {
+    e.stopPropagation(); // Prevent container click deselect
+    const node = nodes.find(n => n.id === nodeId);
+    if (!containerRef.current || !node) return;
+
+    const rect = containerRef.current.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+
+    setDragOffset({
+      x: mouseX - node.x,
+      y: mouseY - node.y
+    });
+    setDraggingNodeId(nodeId);
+    setSelectedNodeId(nodeId);
+  };
+
+  const handleMouseMove = (e) => {
+    if (!draggingNodeId || !containerRef.current) return;
+
+    const rect = containerRef.current.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+
+    setNodes(prev => prev.map(node => {
+      if (node.id === draggingNodeId) {
+        return {
+          ...node,
+          x: Math.max(0, mouseX - dragOffset.x), // Prevent dragging off-screen left/top roughly
+          y: Math.max(0, mouseY - dragOffset.y)
+        };
+      }
+      return node;
+    }));
+  };
+
+  const handleMouseUp = () => {
+    setDraggingNodeId(null);
+  };
+
+  const handleBackgroundClick = () => {
+    setSelectedNodeId(null);
+  };
+
+  const handleAddNode = () => {
+    const id = `NEW_TABLE_${nodes.length + 1}`;
+    const newNode = {
+      id,
+      label: 'NUEVA_TABLA',
+      type: 'default',
+      icon: 'Database',
+      description: 'Descripción de la nueva tabla...',
+      fields: [
+        { name: 'id', type: 'string', isPk: true }
+      ],
+      x: 400 + (Math.random() * 100), // Randomize slightly so they don't stack perfectly
+      y: 300 + (Math.random() * 100)
+    };
+    setNodes([...nodes, newNode]);
+    setSelectedNodeId(id);
+  };
+
+  const handleDeleteNode = (id) => {
+    if (window.confirm('¿Estás seguro de que quieres eliminar esta tabla?')) {
+      setNodes(nodes.filter(n => n.id !== id));
+      setEdges(edges.filter(e => e.from !== id && e.to !== id));
+      if (selectedNodeId === id) setSelectedNodeId(null);
+    }
+  };
+
+  // --- EDITING ACTIONS (Sidebar) ---
+  
+  const updateSelectedNode = (updates) => {
+    setNodes(prev => prev.map(n => n.id === selectedNodeId ? { ...n, ...updates } : n));
+  };
+
+  const addField = () => {
+    const node = nodes.find(n => n.id === selectedNodeId);
+    if (!node) return;
+    const newField = { name: 'new_field', type: 'string' };
+    updateSelectedNode({ fields: [...node.fields, newField] });
+  };
+
+  const removeField = (idx) => {
+    const node = nodes.find(n => n.id === selectedNodeId);
+    if (!node) return;
+    const newFields = [...node.fields];
+    newFields.splice(idx, 1);
+    updateSelectedNode({ fields: newFields });
+  };
+
+  // --- RENDER HELPERS ---
+
+  const getRelatedNodeIds = (nodeId) => {
+    if (!nodeId) return new Set();
+    const ids = new Set([nodeId]);
+    edges.forEach(edge => {
+      if (edge.from === nodeId) ids.add(edge.to);
+      if (edge.to === nodeId) ids.add(edge.from);
+    });
+    return ids;
+  };
+
+  const selectedNode = nodes.find(n => n.id === selectedNodeId);
+  const relatedIds = getRelatedNodeIds(selectedNodeId);
+
+  return (
+    <div className="flex flex-col h-screen bg-gray-50 text-gray-800 font-sans overflow-hidden">
+      
+      {/* Header Toolbar */}
+      <header className="bg-white border-b px-6 py-3 flex items-center justify-between shadow-sm z-40">
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 text-gray-900">
+            <Database className="text-blue-600" />
+            <h1 className="text-lg font-bold">Schema Editor</h1>
+          </div>
+          <div className="h-6 w-px bg-gray-300 mx-2"></div>
+          <button 
+            onClick={handleAddNode}
+            className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-md hover:bg-blue-100 transition-colors text-sm font-medium"
+          >
+            <Plus size={16} /> Añadir Tabla
+          </button>
+          <button 
+            className="flex items-center gap-2 px-3 py-1.5 text-gray-600 hover:bg-gray-100 rounded-md transition-colors text-sm"
+            onClick={() => alert("Guardado simulado. En una app real, esto persistiría el JSON.")}
+          >
+            <Save size={16} /> Guardar
+          </button>
+        </div>
+        
+        <div className="text-xs text-gray-500 flex gap-4">
+           <span>{nodes.length} Tablas</span>
+           <span>{edges.length} Relaciones</span>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden">
+        
+        {/* Canvas Area */}
+        <div 
+          className="flex-1 relative bg-slate-100 overflow-hidden cursor-crosshair" 
+          ref={containerRef}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseDown={handleBackgroundClick}
+        >
+          {/* Grid Background */}
+          <div className="absolute inset-0 pointer-events-none opacity-20"
+            style={{ 
+              backgroundImage: 'linear-gradient(#cbd5e1 1px, transparent 1px), linear-gradient(90deg, #cbd5e1 1px, transparent 1px)', 
+              backgroundSize: '20px 20px' 
+            }}
+          ></div>
+
+          {/* SVG Connections Layer */}
+          <svg className="absolute inset-0 w-full h-full pointer-events-none z-0">
+            <defs>
+              <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                <polygon points="0 0, 10 3.5, 0 7" fill="#94a3b8" />
+              </marker>
+              <marker id="arrowhead-active" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+                <polygon points="0 0, 10 3.5, 0 7" fill="#3b82f6" />
+              </marker>
+            </defs>
+            {edges.map((edge, idx) => {
+              const fromNode = nodes.find(n => n.id === edge.from);
+              const toNode = nodes.find(n => n.id === edge.to);
+              const isActive = selectedNodeId && (selectedNodeId === edge.from || selectedNodeId === edge.to);
+              
+              return (
+                <ConnectionLine 
+                  key={`${edge.from}-${edge.to}-${idx}`} 
+                  from={fromNode} 
+                  to={toNode} 
+                  type={edge.type}
+                  isActive={isActive}
+                />
+              );
+            })}
+          </svg>
+
+          {/* Nodes Layer */}
+          <div className="absolute inset-0 z-10">
+             {nodes.map(node => (
+               <EntityNode 
+                 key={node.id} 
+                 node={node} 
+                 isSelected={selectedNodeId === node.id}
+                 isRelated={relatedIds.has(node.id)}
+                 onClick={handleNodeSelect}
+                 onMouseDown={handleDragStart}
+                 onDelete={handleDeleteNode}
+               />
+             ))}
+          </div>
+
+          {/* Empty State Hint */}
+          {nodes.length === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-gray-400">
+              <div className="text-center">
+                <MousePointer2 size={48} className="mx-auto mb-2 opacity-50" />
+                <p>El lienzo está vacío. Añade una tabla para empezar.</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Sidebar Properties Panel */}
+        <div className="w-80 bg-white border-l shadow-xl z-50 flex flex-col overflow-hidden transition-all duration-300">
+          {selectedNode ? (
+            <div className="flex flex-col h-full">
+              {/* Sidebar Header */}
+              <div className="p-4 border-b bg-gray-50">
+                <div className="flex justify-between items-start mb-4">
+                   <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider">Propiedades</h2>
+                   <button onClick={() => setSelectedNodeId(null)}><X size={16} className="text-gray-400 hover:text-gray-600"/></button>
+                </div>
+                
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Nombre de Tabla</label>
+                    <input 
+                      type="text" 
+                      value={selectedNode.label} 
+                      onChange={(e) => updateSelectedNode({ label: e.target.value })}
+                      className="w-full px-2 py-1 text-sm font-bold border rounded focus:ring-2 focus:ring-blue-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Tipo (Color)</label>
+                    <select 
+                      value={selectedNode.type} 
+                      onChange={(e) => updateSelectedNode({ type: e.target.value })}
+                      className="w-full px-2 py-1 text-sm border rounded bg-white"
+                    >
+                      <option value="core">Core (Azul)</option>
+                      <option value="personal">Personal (Verde)</option>
+                      <option value="training">Training (Indigo)</option>
+                      <option value="feedback">Feedback (Ámbar)</option>
+                      <option value="default">Por Defecto (Gris)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-500 font-medium mb-1 block">Descripción</label>
+                    <textarea 
+                      value={selectedNode.description || ''} 
+                      onChange={(e) => updateSelectedNode({ description: e.target.value })}
+                      className="w-full px-2 py-1 text-xs border rounded h-16 resize-none focus:ring-2 focus:ring-blue-500 outline-none"
+                      placeholder="Describe el propósito de esta tabla..."
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Fields Editor */}
+              <div className="flex-1 overflow-y-auto p-4 bg-gray-50/50">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-xs font-bold text-gray-500 uppercase">Campos</h3>
+                  <button onClick={addField} className="text-blue-600 hover:bg-blue-50 p-1 rounded">
+                    <Plus size={14} />
+                  </button>
+                </div>
+                
+                <div className="space-y-2">
+                  {selectedNode.fields.map((field, idx) => (
+                    <div key={idx} className="group flex items-center gap-2 bg-white p-2 rounded border hover:border-blue-300 shadow-sm">
+                      <div className="flex flex-col gap-1 flex-1">
+                        <input 
+                          type="text" 
+                          value={field.name}
+                          onChange={(e) => {
+                            const newFields = [...selectedNode.fields];
+                            newFields[idx].name = e.target.value;
+                            updateSelectedNode({ fields: newFields });
+                          }}
+                          className="text-sm font-mono font-medium border-b border-transparent focus:border-blue-300 outline-none px-1"
+                        />
+                        <div className="flex gap-2 text-[10px] text-gray-500 px-1">
+                          <label className="flex items-center gap-1 cursor-pointer hover:text-blue-600">
+                            <input 
+                              type="checkbox" 
+                              checked={field.isPk}
+                              onChange={(e) => {
+                                const newFields = [...selectedNode.fields];
+                                newFields[idx].isPk = e.target.checked;
+                                updateSelectedNode({ fields: newFields });
+                              }}
+                            /> PK
+                          </label>
+                          <label className="flex items-center gap-1 cursor-pointer hover:text-blue-600">
+                            <input 
+                              type="checkbox" 
+                              checked={field.isFk}
+                              onChange={(e) => {
+                                const newFields = [...selectedNode.fields];
+                                newFields[idx].isFk = e.target.checked;
+                                updateSelectedNode({ fields: newFields });
+                              }}
+                            /> FK
+                          </label>
+                          <select 
+                            value={field.type}
+                            onChange={(e) => {
+                              const newFields = [...selectedNode.fields];
+                              newFields[idx].type = e.target.value;
+                              updateSelectedNode({ fields: newFields });
+                            }}
+                            className="bg-transparent border-b border-dotted outline-none w-16"
+                          >
+                            <option value="string">string</option>
+                            <option value="int">int</option>
+                            <option value="date">date</option>
+                            <option value="bool">bool</option>
+                            <option value="enum">enum</option>
+                            <option value="float">float</option>
+                            <option value="ID">ID</option>
+                            <option value="json">json</option>
+                            <option value="datetime">datetime</option>
+                          </select>
+                        </div>
+                      </div>
+                      <button 
+                        onClick={() => removeField(idx)}
+                        className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-600 p-1 transition-opacity"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Footer Actions */}
+              <div className="p-4 border-t bg-gray-50">
+                 <button 
+                   onClick={() => handleDeleteNode(selectedNode.id)}
+                   className="w-full flex justify-center items-center gap-2 py-2 text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 rounded-md text-sm font-medium transition-colors"
+                 >
+                   <Trash2 size={14} /> Eliminar Tabla
+                 </button>
+              </div>
+
+            </div>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center text-gray-400 p-8 text-center bg-gray-50">
+              <MousePointer2 size={48} className="mb-4 opacity-20" />
+              <h3 className="text-gray-900 font-medium mb-1">Nada seleccionado</h3>
+              <p className="text-sm">Haz clic en una tabla para editar sus propiedades o arrástrala para moverla.</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
